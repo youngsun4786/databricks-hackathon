@@ -21,8 +21,16 @@ _tasks: dict[str, Task] = {}
 _messages: dict[str, list[Message]] = {}  # keyed by task_id
 
 
+def _is_real_config(value: str) -> bool:
+    lowered = value.strip().lower()
+    return bool(lowered) and not lowered.startswith("your-") and "your-workspace" not in lowered
+
+
 def _use_databricks() -> bool:
-    return bool(config.DATABRICKS_HOST and config.DATABRICKS_TOKEN and config.DATABRICKS_WAREHOUSE_ID)
+    return all(
+        _is_real_config(value)
+        for value in (config.DATABRICKS_HOST, config.DATABRICKS_TOKEN, config.DATABRICKS_WAREHOUSE_ID)
+    )
 
 
 def _conn():

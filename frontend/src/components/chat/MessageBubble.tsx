@@ -2,6 +2,28 @@ import type { Message } from '../../types';
 import AgentAvatar from '../shared/AgentAvatar';
 import ApprovalCard from './ApprovalCard';
 
+function renderTextWithLinks(text: string) {
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+
+  return parts.map((part, index) => {
+    if (/^https?:\/\//.test(part)) {
+      return (
+        <a
+          key={`${part}-${index}`}
+          href={part}
+          target="_blank"
+          rel="noreferrer"
+          className="break-all text-blue-400 underline hover:text-blue-300"
+        >
+          {part}
+        </a>
+      );
+    }
+
+    return <span key={`${part}-${index}`}>{part}</span>;
+  });
+}
+
 export default function MessageBubble({ message }: { message: Message }) {
   if (message.role === 'checkpoint') {
     const checkpointId = (message.metadata?.checkpoint_id as string) ?? '';
@@ -11,7 +33,7 @@ export default function MessageBubble({ message }: { message: Message }) {
   if (message.role === 'system') {
     return (
       <div className="my-2 text-center text-xs text-gray-500">
-        {message.content}
+        {renderTextWithLinks(message.content)}
       </div>
     );
   }
@@ -20,7 +42,7 @@ export default function MessageBubble({ message }: { message: Message }) {
     return (
       <div className="my-2 flex justify-end">
         <div className="max-w-[70%] rounded-2xl rounded-br-md bg-blue-600 px-4 py-2.5 text-sm text-white">
-          {message.content}
+          {renderTextWithLinks(message.content)}
         </div>
       </div>
     );
@@ -34,8 +56,8 @@ export default function MessageBubble({ message }: { message: Message }) {
         {message.agent_name && (
           <span className="mb-0.5 block text-xs font-medium text-gray-400">{message.agent_name}</span>
         )}
-        <div className="rounded-2xl rounded-bl-md bg-gray-800 px-4 py-2.5 font-mono text-sm text-gray-200">
-          {message.content}
+        <div className="rounded-2xl rounded-bl-md bg-gray-800 px-4 py-2.5 text-sm text-gray-200 whitespace-pre-wrap">
+          {renderTextWithLinks(message.content)}
         </div>
       </div>
     </div>

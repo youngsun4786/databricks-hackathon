@@ -62,6 +62,12 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
                 [data.task_id]: state.messages[data.task_id] || [],
               },
             }));
+            api.fetchTask(data.task_id).then(({ task, messages }) => {
+              set((state) => ({
+                tasks: state.tasks.map((current) => current.task_id === task.task_id ? task : current),
+                messages: { ...state.messages, [task.task_id]: messages },
+              }));
+            }).catch(() => {});
             break;
           }
 
@@ -188,6 +194,7 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
       type: 'user_message',
       message: text,
       task_id: resolvedTaskId || null,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }));
   },
 

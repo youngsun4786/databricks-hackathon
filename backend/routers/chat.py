@@ -26,6 +26,7 @@ async def chat_websocket(websocket: WebSocket):
 
             message = msg.get("message", "")
             task_id = msg.get("task_id")
+            timezone = msg.get("timezone") or "UTC"
 
             if not message:
                 await websocket.send_json({"type": "error", "content": "Empty message"})
@@ -33,7 +34,7 @@ async def chat_websocket(websocket: WebSocket):
 
             try:
                 # process_message now handles backgrounding internally via asyncio.create_task
-                await orchestrator.process_message(message, task_id)
+                await orchestrator.process_message(message, task_id, timezone)
             except Exception as e:
                 await websocket.send_json({
                     "type": "error",

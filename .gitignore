@@ -284,3 +284,6 @@ Thumbs.db
 
 # Databricks
 .databricks
+
+# Local integration tokens
+backend/.tokens/
