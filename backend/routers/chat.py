@@ -2,13 +2,14 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 import json
 
 from services.orchestrator import orchestrator
+from services.broadcast import broadcast_manager
 
 router = APIRouter()
 
 
 @router.websocket("/ws/chat")
 async def chat_websocket(websocket: WebSocket):
-    await websocket.accept()
+    await broadcast_manager.connect(websocket)
     try:
         while True:
             data = await websocket.receive_text()
@@ -30,15 +31,13 @@ async def chat_websocket(websocket: WebSocket):
                 await websocket.send_json({"type": "error", "content": "Empty message"})
                 continue
 
-            async def send_ws(payload: dict):
-                await websocket.send_json(payload)
-
             try:
-                await orchestrator.process_message(message, task_id, send_ws)
+                # process_message now handles backgrounding internally via asyncio.create_task
+                await orchestrator.process_message(message, task_id)
             except Exception as e:
                 await websocket.send_json({
                     "type": "error",
                     "content": f"Orchestrator error: {str(e)}",
                 })
     except WebSocketDisconnect:
-        pass
+        broadcast_manager.disconnect(websocket)

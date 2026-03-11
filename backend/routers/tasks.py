@@ -7,6 +7,11 @@ from services.orchestrator import orchestrator
 router = APIRouter()
 
 
+class TaskCreate(BaseModel):
+    title: str
+    description: str
+
+
 class RejectBody(BaseModel):
     feedback: str | None = None
 
@@ -14,6 +19,18 @@ class RejectBody(BaseModel):
 @router.get("/tasks")
 async def list_tasks():
     return delta_store.get_tasks()
+
+
+@router.post("/tasks")
+async def create_task(body: TaskCreate):
+    # This creates a task and triggers the orchestrator
+    # We use process_message which handles the task creation logic
+    task = await orchestrator.process_message(body.description, task_id=None)
+    # We override the title if provided in the REST call
+    if body.title:
+        delta_store.update_task(task.task_id, title=body.title)
+        task.title = body.title
+    return task
 
 
 @router.get("/tasks/{task_id}")

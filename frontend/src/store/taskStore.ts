@@ -10,6 +10,7 @@ interface TaskStore {
   connect: () => void;
   disconnect: () => void;
   sendMessage: (text: string, taskId?: string) => void;
+  createTask: (title: string, description: string) => Promise<void>;
   fetchTasks: () => Promise<void>;
   setActiveTask: (taskId: string) => void;
   approveCheckpoint: (taskId: string, checkpointId: string) => void;
@@ -188,6 +189,18 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
       message: text,
       task_id: resolvedTaskId || null,
     }));
+  },
+
+  createTask: async (title: string, description: string) => {
+    try {
+      const task = await api.createTask(title, description);
+      set((state) => ({
+        tasks: [task, ...state.tasks],
+        activeTaskId: task.task_id,
+      }));
+    } catch (e) {
+      console.error('Failed to create task:', e);
+    }
   },
 
   fetchTasks: async () => {

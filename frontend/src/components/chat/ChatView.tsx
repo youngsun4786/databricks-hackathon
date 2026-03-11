@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { useTaskStore } from '../../store/taskStore';
 import MessageList from './MessageList';

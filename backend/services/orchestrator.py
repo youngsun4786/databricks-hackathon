@@ -3,6 +3,7 @@ import json
 from models import Task, Message, SubTask
 from services.agent_bricks import agent_service
 from services import delta_store
+from services.broadcast import broadcast_manager
 
 
 class Orchestrator:
@@ -14,29 +15,48 @@ class Orchestrator:
             "writer": "workbench_writer",
         }
 
-    async def process_message(self, message: str, task_id: str | None, send_ws) -> Task:
+    async def process_message(self, message: str, task_id: str | None) -> Task:
         """
-        Full lifecycle:
-        1. Create task if new
-        2. Decompose into sub-tasks
-        3. Fan out to agents in parallel
-        4. Stream results back via send_ws callback
-        5. Checkpoint for approval
+        Handle incoming user message.
+        If task_id is None, create a new task and start background processing.
+        If task_id is provided, save the message and resume/update the task.
         """
-        # Create task
         if not task_id:
+            # Create new task
             task = Task(title=message[:80], description=message, status="in_progress")
             delta_store.create_task(task)
             task_id = task.task_id
-            await send_ws({"type": "task_created", "task_id": task_id, "title": task.title})
+
+            # Broadcast task creation to all listeners
+            await broadcast_manager.broadcast({
+                "type": "task_created",
+                "task_id": task_id,
+                "title": task.title
+            })
+
+            # Save initial user message
+            delta_store.add_message(Message(task_id=task_id, role="user", content=message))
+
+            # Start orchestration in the background
+            asyncio.create_task(self.process_task_background(task_id, message))
+            return task
         else:
-            task = delta_store.get_task(task_id)
+            # Existing task: save user message and potentially handle it
+            delta_store.add_message(Message(task_id=task_id, role="user", content=message))
+            # (Currently, the demo orchestrator only handles the initial creation)
+            return delta_store.get_task(task_id)
 
-        # Save user message
-        delta_store.add_message(Message(task_id=task_id, role="user", content=message))
+    async def process_task_background(self, task_id: str, message: str) -> None:
+        """Background orchestration logic."""
+        # Update status and notify
+        delta_store.update_task(task_id, status="in_progress")
+        await broadcast_manager.broadcast({
+            "type": "status_update",
+            "task_id": task_id,
+            "status": "in_progress"
+        })
 
-        # Decompose task
-        await send_ws({
+        await broadcast_manager.broadcast({
             "type": "agent_message",
             "task_id": task_id,
             "agent_name": "orchestrator",
@@ -47,7 +67,7 @@ class Orchestrator:
 
         # Fan out in parallel
         async def run_agent(subtask: SubTask):
-            await send_ws({
+            await broadcast_manager.broadcast({
                 "type": "agent_message",
                 "task_id": task_id,
                 "agent_name": subtask.agent_name,
@@ -57,19 +77,29 @@ class Orchestrator:
             endpoint = self.agent_registry.get(subtask.agent_name)
             if endpoint:
                 try:
+                    # In a real scenario, this would be a blocking call to Databricks
+                    # We run it in a thread if it's truly blocking or just await it if async
+                    # SDK is currently synchronous, so loop.run_in_executor could be used
+                    # but for now we'll keep it simple as the SDK is fast for small queries
                     result = agent_service.query_endpoint(
                         endpoint, [{"role": "user", "content": subtask.description}]
                     )
                 except Exception:
+                    # Simulation fallback
+                    await asyncio.sleep(2)
                     result = f"[Simulated] Completed analysis for: {subtask.description}"
             else:
                 # Simulate for demo
-                await asyncio.sleep(1)
+                await asyncio.sleep(2)
                 result = f"[Simulated] Completed: {subtask.description}"
 
             subtask.result = result
             subtask.status = "completed"
-            await send_ws({
+
+            # Update database
+            # (In a real app we might store subtasks, but here they are transient)
+
+            await broadcast_manager.broadcast({
                 "type": "agent_message",
                 "task_id": task_id,
                 "agent_name": subtask.agent_name,
@@ -93,18 +123,15 @@ class Orchestrator:
         )
         delta_store.add_message(checkpoint_msg)
 
-        await send_ws({
+        await broadcast_manager.broadcast({
             "type": "checkpoint",
             "task_id": task_id,
             "checkpoint_id": checkpoint_msg.message_id,
             "summary": combined,
         })
 
-        return task
-
     def _decompose(self, task_id: str, message: str) -> list[SubTask]:
         """Break a task into sub-tasks for parallel execution."""
-        # For the demo, always create 3 sub-tasks
         return [
             SubTask(
                 task_id=task_id,
@@ -129,6 +156,11 @@ class Orchestrator:
             delta_store.add_message(
                 Message(task_id=task_id, role="system", content="Task approved and completed.")
             )
+            await broadcast_manager.broadcast({
+                "type": "status_update",
+                "task_id": task_id,
+                "status": "completed"
+            })
         else:
             delta_store.update_task(task_id, status="in_progress")
             delta_store.add_message(
@@ -138,6 +170,11 @@ class Orchestrator:
                     content=f"Task rejected. Feedback: {feedback or 'None provided'}",
                 )
             )
+            await broadcast_manager.broadcast({
+                "type": "status_update",
+                "task_id": task_id,
+                "status": "in_progress"
+            })
 
 
 orchestrator = Orchestrator()
