@@ -1,11 +1,14 @@
 import { create } from 'zustand';
 import type { Task, Message, WSMessage } from '../types';
 import * as api from '../api/client';
+import { useAppStore } from './appStore';
 
 interface TaskStore {
   tasks: Task[];
   activeTaskId: string | null;
   messages: Record<string, Message[]>;
+  /** Whether a response is currently streaming in for the active task */
+  isThinking: boolean;
   connected: boolean;
   connect: () => void;
   disconnect: () => void;
@@ -25,6 +28,7 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
   tasks: [],
   activeTaskId: null,
   messages: {},
+  isThinking: false,
   connected: false,
 
   connect: () => {
@@ -54,9 +58,11 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
               updated_at: new Date().toISOString(),
               result: null,
             };
+            useAppStore.getState().pushNotif('task', 'New task started', data.title, data.task_id);
             set((state) => ({
               tasks: [newTask, ...state.tasks],
               activeTaskId: data.task_id,
+              isThinking: true,
               messages: {
                 ...state.messages,
                 [data.task_id]: state.messages[data.task_id] || [],
@@ -68,6 +74,26 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
                 messages: { ...state.messages, [task.task_id]: messages },
               }));
             }).catch(() => {});
+            break;
+          }
+
+          case 'agent_step': {
+            const stepMsg: Message = {
+              message_id: crypto.randomUUID(),
+              task_id: data.task_id,
+              role: 'step',
+              content: data.detail,
+              agent_name: data.agent_name,
+              created_at: new Date().toISOString(),
+              metadata: { step: data.step },
+            };
+            set((state) => ({
+              isThinking: true,
+              messages: {
+                ...state.messages,
+                [data.task_id]: [...(state.messages[data.task_id] || []), stepMsg],
+              },
+            }));
             break;
           }
 
@@ -108,7 +134,9 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
               created_at: new Date().toISOString(),
               metadata: { checkpoint_id: data.checkpoint_id },
             };
+            useAppStore.getState().pushNotif('approval', 'Review required', 'Agent needs your approval to continue', data.task_id);
             set((state) => ({
+              isThinking: false,
               messages: {
                 ...state.messages,
                 [data.task_id]: [...(state.messages[data.task_id] || []), cpMsg],
@@ -129,7 +157,9 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
           }
 
           case 'task_complete': {
+            useAppStore.getState().pushNotif('agent', 'Task complete', `Agent finished: ${get().tasks.find(t => t.task_id === data.task_id)?.title ?? data.task_id}`, data.task_id);
             set((state) => ({
+              isThinking: false,
               tasks: state.tasks.map((t) =>
                 t.task_id === data.task_id
                   ? { ...t, status: 'completed' as const, result: data.result, updated_at: new Date().toISOString() }
@@ -183,6 +213,7 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
 
     if (resolvedTaskId) {
       set((state) => ({
+        isThinking: true,
         messages: {
           ...state.messages,
           [resolvedTaskId]: [...(state.messages[resolvedTaskId] || []), userMsg],
